@@ -22,12 +22,63 @@
   const aviso = (texto, tipo) => { msg.textContent = texto; msg.className = 'alert alert-' + tipo; };
   const campos = ['categoria', 'etapa', 'titulo', 'producto', 'precio', 'edad', 'descripcion'];
 
+  // ---- Imagen opcional: se reduce en el navegador antes de subirla ----
+  const entrada = document.getElementById('imagen');
+  const vista = document.getElementById('vista-previa');
+  const previa = document.getElementById('previa-img');
+  let imagenNueva = null;      // Blob ya reducido, listo para subir
+  let imagenActual = null;     // nombre del archivo que ya tiene la guía que se edita
+  let quitarActual = false;    // el asesor pidió borrar la imagen que ya tenía
+
+  function mostrarPrevia(src) {
+    if (src) { previa.src = src; vista.hidden = false; } else { previa.removeAttribute('src'); vista.hidden = true; }
+  }
+  function reiniciarImagen() {
+    entrada.value = ''; imagenNueva = null; imagenActual = null; quitarActual = false; mostrarPrevia(null);
+  }
+
+  // Achica a máximo 1000x750 y la convierte a JPG (fondo blanco para PNG con transparencia).
+  async function reducir(archivo) {
+    const bmp = await createImageBitmap(archivo);
+    const k = Math.min(1, 1000 / bmp.width, 750 / bmp.height);
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    return new Promise((ok, mal) => c.toBlob((b) => (b ? ok(b) : mal(new Error('No se pudo procesar'))), 'image/jpeg', 0.85));
+  }
+
+  entrada.addEventListener('change', async () => {
+    const a = entrada.files[0];
+    if (!a) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(a.type)) { aviso('Elige una imagen JPG, PNG o WebP.', 'danger'); entrada.value = ''; return; }
+    if (a.size > 15 * 1024 * 1024) { aviso('La imagen pesa más de 15 MB. Elige una más liviana.', 'danger'); entrada.value = ''; return; }
+    try {
+      imagenNueva = await reducir(a);
+      quitarActual = false;
+      const lector = new FileReader(); // data: URL, permitido por la política de seguridad (blob: no)
+      lector.onload = () => mostrarPrevia(lector.result);
+      lector.readAsDataURL(imagenNueva);
+      msg.className = 'alert d-none';
+    } catch (e) {
+      aviso('No se pudo leer esa imagen. Prueba con otra.', 'danger'); entrada.value = ''; imagenNueva = null;
+    }
+  });
+  document.getElementById('quitar-imagen').addEventListener('click', () => {
+    entrada.value = ''; imagenNueva = null;
+    if (imagenActual) quitarActual = true;
+    mostrarPrevia(null);
+  });
+
   function modoNueva() {
     f.reset(); f['ficha-id'].value = '';
     document.getElementById('form-titulo').textContent = 'Nueva guía';
     document.getElementById('guardar').textContent = 'Publicar guía';
     document.getElementById('cancelar').classList.add('d-none');
     f.classList.remove('was-validated');
+    reiniciarImagen();
   }
   function modoEditar(x) {
     campos.forEach((c) => { f[c].value = x[c]; });
@@ -36,6 +87,8 @@
     document.getElementById('guardar').textContent = 'Guardar cambios';
     document.getElementById('cancelar').classList.remove('d-none');
     msg.className = 'alert d-none';
+    reiniciarImagen();
+    if (x.imagen) { imagenActual = x.imagen; mostrarPrevia(PP.imagenFicha(x)); }
     f.scrollIntoView({ behavior: 'smooth', block: 'start' });
     f.titulo.focus();
   }
@@ -48,7 +101,8 @@
     cont.innerHTML = mias.length ? mias.map((x) => `
       <article class="card p-3 ficha">
         <div class="d-flex justify-content-between gap-3">
-          <div><h3 class="h6 mb-1 ficha-titulo">${esc(x.titulo)}</h3>
+          <img class="mini" src="${esc(PP.imagenFicha(x))}" alt="">
+          <div class="flex-grow-1"><h3 class="h6 mb-1 ficha-titulo">${esc(x.titulo)}</h3>
             <p class="small text-muted mb-1">${esc(PP.nombreCat(x.categoria))} · ${esc(PP.nombreEtapa(x.etapa))} · ${PP.precio(x.precio)}</p></div>
           <div class="d-flex gap-2 flex-none align-items-start">
             <button type="button" class="btn btn-sm btn-outline-secundario" data-panel="editar" data-id="${x.id}" aria-label="Editar: ${esc(x.titulo)}">Editar</button>
@@ -69,7 +123,18 @@
     cuerpo.precio = Number(cuerpo.precio);
     const r = await protegida(id ? '/api/fichas/' + id : '/api/fichas', { method: id ? 'PUT' : 'POST', body: cuerpo });
     if (!r.ok) return aviso(r.json.message || 'No se pudo guardar.', 'danger');
-    PP.aviso(id ? 'Cambios guardados.' : 'Guía publicada.');
+
+    // La guía ya existe: ahora se sube o se quita la imagen
+    const idFicha = r.json.data.id;
+    let falloImagen = null;
+    if (imagenNueva) {
+      const ri = await protegida('/api/fichas/' + idFicha + '/imagen', { method: 'POST', body: imagenNueva });
+      if (!ri.ok) falloImagen = ri.json.message || 'No se pudo subir la imagen.';
+    } else if (quitarActual) {
+      await protegida('/api/fichas/' + idFicha + '/imagen', { method: 'DELETE' });
+    }
+    if (falloImagen) PP.aviso('La guía se guardó, pero la imagen falló: ' + falloImagen, 'error');
+    else PP.aviso(id ? 'Cambios guardados.' : 'Guía publicada.');
     modoNueva(); msg.className = 'alert d-none';
     cargarMias();
   });
