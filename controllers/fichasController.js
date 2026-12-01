@@ -4,7 +4,7 @@ const { texto, precio: validarPrecio } = require('../middleware/validar');
 
 const SLUGS_CATEGORIA = CATEGORIAS.map(c => c.slug);
 const SLUGS_ETAPA = ETAPAS.map(e => e.slug);
-
+const { borrarArchivo } = require('./imagenController');
 // Para buscar sin importar mayúsculas ni tildes: "cuna" encuentra "Cuña", "lluvia" encuentra "LLUVIA"
 const normalizar = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -96,6 +96,7 @@ exports.eliminar = (req, res) => {
   if (fichas[index].userId !== req.session.userId) {
     return res.status(403).json({ status: 'fail', message: 'Solo el autor de la ficha puede eliminarla' });
   }
+  borrarArchivo(fichas[index].imagen);
   fichas.splice(index, 1);
   res.status(200).json({ status: 'success', message: 'Ficha eliminada' });
 };

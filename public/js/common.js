@@ -12,7 +12,9 @@
   // ---------- Llamadas a la API ----------
   PP.api = async (url, opciones = {}) => {
     const cfg = { method: 'GET', credentials: 'same-origin', headers: {}, ...opciones };
-    if (cfg.body && typeof cfg.body !== 'string') {
+    if (cfg.body instanceof Blob) {
+      cfg.headers['Content-Type'] = cfg.body.type; // imagen en binario
+    } else if (cfg.body && typeof cfg.body !== 'string') {
       cfg.body = JSON.stringify(cfg.body);
       cfg.headers['Content-Type'] = 'application/json';
     }
@@ -113,6 +115,9 @@
   const nombreCat = (slug) => (PP.meta_.categorias.find((c) => c.slug === slug) || {}).corto || slug;
   const nombreEtapa = (slug) => (PP.meta_.etapas.find((e) => e.slug === slug) || {}).nombre || slug;
   const imgCat = (slug) => (PP.meta_.categorias.find((c) => c.slug === slug) || {}).imagen || 'img/favicon.svg';
+  
+    // Si la guía tiene foto propia se usa; si no, la ilustración de su categoría
+  PP.imagenFicha = (f) => (f.imagen && /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(f.imagen) ? 'uploads/' + f.imagen : imgCat(f.categoria));
   PP.nombreCat = nombreCat;
   PP.nombreEtapa = nombreEtapa;
 
@@ -123,7 +128,8 @@
     return `
     <div class="col">
       <article class="ficha card h-100" data-id="${f.id}">
-        <div class="ficha-img"><img src="${PP.esc(imgCat(f.categoria))}" alt="" loading="lazy" width="400" height="300">
+        
+        <div class="ficha-img"><img src="${PP.esc(PP.imagenFicha(f))}" alt="" loading="lazy" width="400" height="300">
           <button type="button" class="btn-fav" data-accion="fav" data-id="${f.id}" aria-pressed="${fav}" aria-label="${fav ? 'Quitar de favoritos' : 'Guardar en favoritos'}: ${PP.esc(f.titulo)}">${PP.icono('corazon')}</button>
         </div>
         <div class="card-body d-flex flex-column">
@@ -169,7 +175,7 @@
     const cat = PP.meta_.categorias.find((c) => c.slug === f.categoria) || { queMirar: [], seguridad: [] };
     const cuerpo = `
       <div class="row g-4">
-        <div class="col-md-5"><img class="img-fluid rounded-4" src="${PP.esc(imgCat(f.categoria))}" alt="Ilustración de ${PP.esc(nombreCat(f.categoria))}"></div>
+            <div class="col-md-5"><img class="img-fluid rounded-4" src="${PP.esc(PP.imagenFicha(f))}" alt="${PP.esc(f.imagen ? 'Imagen de la guía: ' + f.titulo : 'Ilustración de ' + nombreCat(f.categoria))}"></div>
         <div class="col-md-7">
           <p class="mb-2"><span class="badge etiqueta-cat">${PP.esc(nombreCat(f.categoria))}</span> <span class="badge etiqueta-etapa">${PP.esc(nombreEtapa(f.etapa))}</span></p>
           <p class="fw-semibold mb-1">${PP.esc(f.producto)}</p>
