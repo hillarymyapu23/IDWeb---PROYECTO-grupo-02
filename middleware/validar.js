@@ -24,4 +24,11 @@ function precio(valor, max = 100000) {
   return Math.round(n * 100) / 100;
 }
 
-module.exports = { texto, email, precio };
+// Un id válido es un entero positivo que cabe en una columna INTEGER de PostgreSQL.
+// Si llega "abc" o 99999999999 se responde 404 sin molestar a la base de datos.
+function idValido(valor) {
+  const n = Number(valor);
+  return Number.isInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+}
+
+module.exports = { texto, email, precio, idValido };

@@ -1,10 +1,11 @@
 {
   "name": "guias-bebe",
-  "version": "2.0.0",
-  "description": "Primeros Pasos: guías de compra para padres primerizos - Introducción al Desarrollo Web (proyecto hasta el Lab 07)",
+  "version": "3.0.0",
+  "description": "Primeros Pasos: guías de compra para padres primerizos - Introducción al Desarrollo Web (proyecto hasta el Lab 08, con PostgreSQL)",
   "main": "server.js",
   "scripts": {
     "setup": "node scripts/crear-env.js",
+    "db:init": "node scripts/init-db.js",
     "start": "node server.js",
     "dev": "node --watch server.js"
   },
@@ -14,8 +15,10 @@
   "license": "ISC",
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "connect-pg-simple": "^10.0.0",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
-    "express-session": "^1.18.0"
+    "express-session": "^1.18.0",
+    "pg": "^8.23.1"
   }
 }
