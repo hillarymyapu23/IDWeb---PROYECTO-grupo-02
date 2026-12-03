@@ -1,16 +1,5 @@
 -- Lab 08: tablas, llaves y restricciones del portal "Primeros Pasos".
--- Se puede ejecutar varias veces sin error (IF NOT EXISTS):
---     psql -U postgres -d guias_bebe -f sql/02-esquema.sql
--- "npm run db:init" también lo ejecuta y además carga las categorías y las guías de ejemplo.
---
--- Modelo (1 usuario → N fichas; las tablas pequeñas son catálogos para garantizar integridad):
---
---   users 1 ──< fichas >── 1 categorias
---                     └──── 1 etapas
---   mensajes >── 1 asuntos
---   session   (la usa express-session, guarda las sesiones en la base)
-
--- ---------- Catálogos (su contenido sale de data/categorias.js) ----------
+--Catálogos (su contenido sale de data/categorias.js)
 CREATE TABLE IF NOT EXISTS categorias (
   slug    VARCHAR(40) PRIMARY KEY,
   nombre  VARCHAR(80) NOT NULL
@@ -27,7 +16,7 @@ CREATE TABLE IF NOT EXISTS asuntos (
   nombre  VARCHAR(80) NOT NULL
 );
 
--- ---------- Asesores ----------
+--Asesores
 CREATE TABLE IF NOT EXISTS users (
   id             SERIAL PRIMARY KEY,
   nombre         VARCHAR(60)  NOT NULL,
@@ -37,7 +26,7 @@ CREATE TABLE IF NOT EXISTS users (
   CONSTRAINT users_email_minuscula CHECK (email = LOWER(email))
 );
 
--- ---------- Guías (fichas) ----------
+--Guías (fichas)
 -- user_id NULL = guía del equipo (de ejemplo): ningún asesor puede editarla ni borrarla.
 CREATE TABLE IF NOT EXISTS fichas (
   id              SERIAL PRIMARY KEY,
@@ -56,7 +45,7 @@ CREATE TABLE IF NOT EXISTS fichas (
 CREATE INDEX IF NOT EXISTS idx_fichas_categoria ON fichas (categoria);
 CREATE INDEX IF NOT EXISTS idx_fichas_user ON fichas (user_id);
 
--- ---------- Mensajes del formulario de contacto ----------
+-- Mensajes del formulario de contacto
 CREATE TABLE IF NOT EXISTS mensajes (
   id         SERIAL PRIMARY KEY,
   nombre     VARCHAR(60)   NOT NULL,
@@ -66,7 +55,7 @@ CREATE TABLE IF NOT EXISTS mensajes (
   creado_en  TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- ---------- Sesiones (connect-pg-simple): así el login sobrevive si se reinicia el servidor ----------
+--Sesiones (connect-pg-simple): así el login sobrevive si se reinicia el servidor 
 CREATE TABLE IF NOT EXISTS session (
   sid     VARCHAR      NOT NULL PRIMARY KEY,
   sess    JSON         NOT NULL,
