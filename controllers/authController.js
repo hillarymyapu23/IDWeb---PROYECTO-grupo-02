@@ -8,10 +8,10 @@ const PASSWORD_MIN = 8;
 const PASSWORD_MAX_BYTES = 72; // bcrypt solo usa los primeros 72 bytes de la contraseña
 
 // Hash de relleno: si el correo no existe igual hacemos un bcrypt.compare,
-// así el login tarda lo mismo y no revela qué correos están registrados
+// así el login tarda lo mismo y no revela qué correos están registrados.
 const HASH_FALSO = bcrypt.hashSync('contraseña-que-nadie-usa', SALT_ROUNDS);
 
-exports.register = asincrono(async (req, res, next) => {
+exports.register = asincrono(async (req, res) => {
   const nombre = texto(req.body.nombre, 2, 60);
   const email = validarEmail(req.body.email);
   const password = typeof req.body.password === 'string' ? req.body.password : '';
@@ -34,8 +34,8 @@ exports.register = asincrono(async (req, res, next) => {
       [nombre, email, passwordHash]
     );
     // Nunca se devuelve el hash
-    res.status(201).json({ status: 'success', message: 'Cuenta creada', data: { id: user.id, nombre: user.nombre, email: user.email } });
-  } catch (err) { 
+    res.status(201).json({ status: 'success', message: 'Cuenta creada', data: r.rows[0] });
+  } catch (err) {
     // 23505 = violación de UNIQUE: la propia base impide correos repetidos (aunque lleguen 2 peticiones a la vez)
     if (err.code === '23505') return res.status(409).json({ status: 'fail', message: 'Ese correo ya está registrado' });
     throw err;
@@ -70,7 +70,7 @@ exports.login = asincrono(async (req, res, next) => {
 });
 
 // Pública: responde siempre 200 para que el menú sepa si hay sesión sin generar un error 401 en la consola
-exports.sesion = asincrono(async(req, res) => {
+exports.sesion = asincrono(async (req, res) => {
   let nombre = null;
   if (req.session && req.session.userId) {
     const r = await db.query('SELECT nombre FROM users WHERE id = $1', [req.session.userId]);
