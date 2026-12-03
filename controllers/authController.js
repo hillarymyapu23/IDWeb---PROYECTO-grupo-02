@@ -33,6 +33,7 @@ exports.register = asincrono(async (req, res) => {
       'INSERT INTO users (nombre, email, password_hash) VALUES ($1, $2, $3) RETURNING id, nombre, email',
       [nombre, email, passwordHash]
     );
+    const user = r.rows[0];
     // Nunca se devuelve el hash
     res.status(201).json({ status: 'success', message: 'Cuenta creada', data: r.rows[0] });
   } catch (err) {
