@@ -1,43 +1,40 @@
-# Cuestionario teórico · Lab 07 (autenticación, sesiones, middlewares, bcrypt, .env)
+# Cuestionario teórico · Lab 08 (PostgreSQL, Pool de Conexiones, consultas parametrizadas, Fetch API)
 
-**1. ¿Diferencia entre autenticación y autorización? Ejemplo del proyecto.**
-Autenticación es comprobar quién eres (login con correo y contraseña). Autorización es decidir qué puedes hacer. En el proyecto, `POST /api/fichas` exige sesión (401 si no hay) y `PUT/DELETE /api/fichas/:id` además exigen ser el autor (403 si no lo eres).
+**1. ¿Cómo ocurre una Inyección SQL y por qué las consultas parametrizadas la neutralizan?**
 
-**2. ¿Por qué no se guarda la contraseña en texto plano?**
-Si la base se filtra, todas las cuentas quedarían expuestas, y mucha gente reutiliza contraseñas. Se guarda solo un hash.
+La inyección ocurre cuando el programa **arma la sentencia SQL pegando texto que escribió el usuario**. Ejemplo vulnerable:
 
-**3. ¿Qué es bcrypt y qué hace el "salt"?**
-Es una función de hash lenta, pensada para contraseñas. El salt es un valor aleatorio distinto por usuario que se mezcla con la contraseña: dos usuarios con la misma clave tienen hashes distintos y las tablas precalculadas no sirven.
+```js
+db.query("SELECT * FROM users WHERE email = '" + email + "'");
+```
 
-**4. ¿Qué significan las 10 rondas?**
-El costo es 2^10 iteraciones. Subirlo hace más lento cada intento de adivinar la contraseña, también para el atacante, pero también para el servidor.
+Si alguien escribe `x' OR '1'='1` como correo, la sentencia que llega a la base queda `... WHERE email = 'x' OR '1'='1'`, que es verdadera para todas las filas: el atacante entra sin contraseña (o, con `'; DROP TABLE fichas; --`, borra datos). La base no puede distinguir entre "la parte del programador" y "la parte del atacante", porque todo llegó como un único texto.
 
-**5. ¿Por qué el login responde igual si falla el correo o la contraseña?**
-Para no revelar qué correos están registrados. Además se compara contra un hash falso cuando el correo no existe, para que el tiempo de respuesta no delate la diferencia.
+Con una consulta parametrizada la sentencia y los valores viajan **por separado**:
 
-**6. ¿Qué es una sesión y cómo se identifica al usuario?**
-Es información guardada en el servidor sobre una visita. El navegador solo guarda una cookie con el id de la sesión (firmada con `SESSION_SECRET`); en cada petición el servidor busca esa sesión.
+```js
+db.query('SELECT id FROM users WHERE email = $1', [email]);
+```
 
-**7. ¿Qué hacen `httpOnly`, `sameSite` y `secure` en la cookie?**
-`httpOnly`: el JavaScript de la página no puede leerla (limita el robo por XSS). `sameSite=lax`: no se envía en peticiones de otros sitios (reduce CSRF). `secure`: solo viaja por HTTPS (activo en producción).
+PostgreSQL recibe primero la estructura (`WHERE email = $1`) y la analiza; después recibe el valor y lo trata **solo como un dato**, nunca como código. Aunque el valor sea `x' OR '1'='1`, se compara como el texto literal completo y no encuentra ningún correo. En el proyecto todo `INSERT`, `SELECT`, `UPDATE` y `DELETE` usa `$1, $2, ...`. Lo único que se arma con texto es el `ORDER BY`, y sale de una lista fija (`ORDENES` en `fichasController.js`): el valor de la URL solo *elige* una opción, no se pega en el SQL. Se comprobó con `?q=' OR 1=1; DROP TABLE fichas;--` y `orden=id; DROP TABLE fichas`: la tabla sigue intacta.
 
-**8. ¿Por qué se regenera la sesión al iniciar sesión?**
-Para evitar la fijación de sesión: un id que el atacante conocía antes del login deja de servir.
+**2. Ventaja técnica de un Pool de Conexiones (`pg.Pool`) frente a una conexión nueva por petición.**
 
-**9. ¿Qué es un middleware? ¿Importa el orden?**
-Una función `(req, res, next)` que corre antes del controlador. Sí importa: `express.json()` y la sesión deben ir antes de las rutas que los usan; el manejador de errores va al final.
+Abrir una conexión a PostgreSQL es caro: hay que establecer el socket TCP, negociar, autenticar y que el servidor cree un proceso para atenderla (decenas de milisegundos, y memoria en el servidor). Si se hiciera en cada petición HTTP, la base se saturaría con muchas visitas (PostgreSQL tiene un máximo de conexiones, 100 por defecto) y cada respuesta sería más lenta.
 
-**10. ¿Diferencia entre 401, 403 y 404 en el proyecto?**
-401: no hay sesión. 403: hay sesión pero la ficha es de otro asesor. 404: la ficha no existe. Se responde 404 antes que 403 para fichas inexistentes.
+Un Pool mantiene un grupo de conexiones **ya abiertas y reutilizables** (en `db.js`, máximo 10): cada consulta toma una libre, la usa y la devuelve. Si hay más peticiones que conexiones, esperan su turno en lugar de abrir conexiones sin límite. Así se reduce la latencia, se controla cuántos recursos consume la aplicación y se aprovecha la concurrencia. Además el Pool cierra las conexiones inactivas (`idleTimeoutMillis`) y falla rápido si no hay base (`connectionTimeoutMillis`). Para una transacción (como la carga de datos de `scripts/init-db.js`) se pide una conexión con `pool.connect()` y se libera con `release()`.
 
-**11. ¿Para qué sirve el archivo `.env` y por qué no se sube a GitHub?**
-Guarda configuración y secretos (como `SESSION_SECRET`) fuera del código. Si se sube, cualquiera podría falsificar sesiones. Por eso está en `.gitignore` y se comparte `.env.example` sin valores.
+**3. ¿Qué es CORS y cómo se configura en Express?**
 
-**12. ¿Qué es XSS y cómo se previene aquí?**
-Inyectar HTML o JavaScript en la página a través de datos. Se previene escapando todo texto del servidor antes de mostrarlo, con una CSP que bloquea scripts en línea y con cookies `httpOnly`.
+Los navegadores aplican la **política del mismo origen**: una página cargada desde un origen (protocolo + dominio + puerto) no puede leer las respuestas de otro origen. Por ejemplo, un front en `http://localhost:5173` no puede hacer `fetch` a una API en `http://localhost:3000`. **CORS (Cross-Origin Resource Sharing)** es el mecanismo para relajar esa regla de forma controlada: el servidor responde con cabeceras (`Access-Control-Allow-Origin`, `-Methods`, `-Headers`, `-Credentials`) que indican qué orígenes tienen permiso. Para peticiones "no simples" (por ejemplo `PUT`, `DELETE` o JSON con credenciales) el navegador envía antes una petición de verificación `OPTIONS` (*preflight*).
 
-**13. ¿Para qué sirve el límite de intentos (429)?**
-Frena la fuerza bruta contra el login y el abuso de los formularios públicos.
+En Express se configura con el paquete `cors`:
 
-**14. ¿Qué pasa con las cuentas y fichas al reiniciar el servidor, y cómo se resuelve?**
-Se pierden porque viven en memoria. Se resuelve guardándolas en una base de datos (PostgreSQL, Lab 08).
+```js
+const cors = require('cors');
+app.use(cors({
+  origin: 'http://localhost:5173',   // solo este origen, no '*'
+  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  credentials: true                  // permite enviar la cookie de sesión
+}));
+```
